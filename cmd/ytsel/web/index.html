@@ -64,6 +64,8 @@
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes s { to { transform: rotate(360deg); } }
   [hidden] { display: none !important; }
+  footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  footer a { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -98,6 +100,8 @@
     <h2>Download</h2>
     <div id="jobs"><div class="empty">Nessun download.</div></div>
   </div>
+  <footer>ytsel è software libero (AGPL-3.0) ·
+    <a href="https://github.com/MazzMat/ytsel-youtube-downloader" target="_blank" rel="noopener noreferrer">Sorgente</a></footer>
 </div>
 <script>
 "use strict";

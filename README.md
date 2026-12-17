@@ -198,7 +198,7 @@ richiede il codice casuale contenuto nel link stampato.
 
 ## License / Licenza
 
-[GPL-3.0](LICENSE)
+[AGPL-3.0](LICENSE)
 
 Third-party components / Componenti di terze parti:
 [yt-dlp/ejs](https://github.com/yt-dlp/ejs) (Unlicense, embedded in `cmd/ytsel/solver/`),
