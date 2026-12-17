@@ -27,9 +27,22 @@ no JavaScript runtime. Made for headless servers you don't want to clutter.
 - Parallel, chunked downloads (fast, no throttling)
 - Audio/video merging written in pure Go, no ffmpeg needed
 
+### Download
+
+Prebuilt binaries for Linux, macOS and Windows (amd64 / arm64) are on the
+[Releases page](https://github.com/MazzMat/ytsel-youtube-downloader/releases/latest). Example for a Linux x86-64 server:
+
+```sh
+curl -LO https://github.com/MazzMat/ytsel-youtube-downloader/releases/latest/download/ytsel-linux-amd64
+chmod +x ytsel-linux-amd64
+```
+
+On macOS, if Gatekeeper blocks the binary: `xattr -d com.apple.quarantine ytsel-darwin-*`.
+Checksums are in `SHA256SUMS`.
+
 ### Install
 
-Build it with Go:
+Or build it with Go:
 
 ```sh
 go install github.com/MazzMat/ytsel-youtube-downloader/cmd/ytsel@latest
@@ -123,9 +136,22 @@ Pensato per i server senza interfaccia grafica che non si vogliono sporcare.
 - Download a blocchi in parallelo (veloce, senza throttling)
 - Unione audio/video scritta in Go puro, senza ffmpeg
 
+### Download
+
+I binari già compilati per Linux, macOS e Windows (amd64 / arm64) sono nella
+[pagina delle release](https://github.com/MazzMat/ytsel-youtube-downloader/releases/latest). Esempio per un server Linux x86-64:
+
+```sh
+curl -LO https://github.com/MazzMat/ytsel-youtube-downloader/releases/latest/download/ytsel-linux-amd64
+chmod +x ytsel-linux-amd64
+```
+
+Su macOS, se Gatekeeper blocca il binario: `xattr -d com.apple.quarantine ytsel-darwin-*`.
+I checksum sono in `SHA256SUMS`.
+
 ### Installazione
 
-Compilalo con Go:
+Oppure compilalo con Go:
 
 ```sh
 go install github.com/MazzMat/ytsel-youtube-downloader/cmd/ytsel@latest
