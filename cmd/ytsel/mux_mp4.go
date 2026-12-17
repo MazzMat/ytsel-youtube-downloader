@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -10,7 +11,7 @@ import (
 )
 
 // writeMP4 unisce le tracce (sorgenti mp4) in un MP4 progressivo con moov in testa.
-func writeMP4(outPath string, tracks []*Track) error {
+func writeMP4(ctx context.Context, outPath string, tracks []*Track) error {
 	for _, t := range tracks {
 		if t.trak == nil {
 			return fmt.Errorf("la traccia %s non viene da un mp4", t.Codec)
@@ -94,6 +95,9 @@ func writeMP4(outPath string, tracks []*Track) error {
 		defer srcs[i].Close()
 	}
 	for _, c := range chunks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		t := tracks[c.track]
 		// copia per tratti contigui nel file sorgente
 		i := c.first

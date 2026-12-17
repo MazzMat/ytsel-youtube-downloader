@@ -2,12 +2,14 @@ package main
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
+	"os/signal"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,6 +25,7 @@ Un solo eseguibile, nessuna dipendenza, nessun file installato.
 
 Uso:
   ytsel [opzioni] URL
+  ytsel -gui [opzioni]
 
 Opzioni:
 `, version)
@@ -35,6 +38,8 @@ Esempi:
   ytsel https://youtu.be/xxxx
   ytsel -y -o ~/video https://youtu.be/xxxx
   ytsel -res 2160 -vcodec vp9 -format mkv https://youtu.be/xxxx
+  ytsel -gui                                    interfaccia web nel browser
+  ytsel -gui -no-browser    (sul server)  +  ssh -L 8765:localhost:8765 server
 `)
 }
 
@@ -47,6 +52,9 @@ func main() {
 	lang := flag.String("lang", "it", "lingua audio di default se il video ne ha più di una (it, en, es...; se manca usa l'originale)")
 	container := flag.String("format", "mp4", "contenitore di default: mp4, mkv, webm")
 	list := flag.Bool("list", false, "elenca gli stream disponibili ed esci")
+	gui := flag.Bool("gui", false, "avvia l'interfaccia web nel browser")
+	listen := flag.String("listen", defaultListen, "indirizzo dell'interfaccia web (con -gui)")
+	noBrowser := flag.Bool("no-browser", false, "con -gui: non aprire il browser (es. su un server via ssh -L)")
 	showVer := flag.Bool("version", false, "mostra la versione")
 	flag.Usage = usage
 	flag.Parse()
@@ -56,6 +64,14 @@ func main() {
 		return
 	}
 	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+
+	if *gui {
+		defs := Defaults{Height: *height, VCodec: *vcodec, ACodec: *acodec, Lang: strings.ToLower(*lang), Container: *container}
+		if err := runGUI(*listen, *outDir, defs, !*noBrowser); err != nil {
+			fatal(err)
+		}
+		return
+	}
 
 	rawURL := flag.Arg(0)
 	if rawURL == "" {
@@ -132,152 +148,95 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "Audio: %s  %s\n", describeAudio(choice.Audio), humanSize(choice.Audio.Size))
 
-	if err := run(video, choice, *outDir); err != nil {
+	if err := runCLI(video, choice, *outDir); err != nil {
 		fatal(err)
 	}
 }
 
-func run(v *Video, c *Choice, outDir string) error {
-	// le challenge JS vengono risolte in background mentre si sceglie il formato
-	var solveErr error
-	select {
-	case solveErr = <-v.solved:
-		v.solved <- solveErr
-	default:
-		fmt.Fprint(os.Stderr, dimStyle.Render("Risolvo la challenge JS di YouTube..."))
-		start := time.Now()
-		solveErr = v.WaitSolved()
-		fmt.Fprintf(os.Stderr, dimStyle.Render(" %.0fs")+"\n", time.Since(start).Seconds())
-	}
-	if solveErr != nil {
-		return solveErr
-	}
-	formats := []*Format{c.Audio}
-	if c.Video != nil {
-		formats = []*Format{c.Video, c.Audio}
-	}
-	for _, f := range formats {
-		if f.URL == "" {
-			return fmt.Errorf("impossibile ottenere l'URL dello stream %d", f.Itag)
-		}
-	}
+// runCLI esegue un download nel terminale; Ctrl+C lo annulla e rimuove i file temporanei.
+func runCLI(v *Video, c *Choice, outDir string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer v.Close()
+	job := newJob(ctx, 1, v, c, outDir)
 
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return err
-	}
-	base := filepath.Join(outDir, sanitize(v.Title)+" ["+v.ID+"]")
-	outPath := base + "." + c.Container
-	if _, err := os.Stat(outPath); err == nil {
-		fmt.Fprintf(os.Stderr, "Il file esiste già: %s\n", outPath)
-		return nil
-	}
+	done := make(chan error, 1)
+	go func() { done <- job.Run() }()
 
-	// download in parallelo
-	parts := make([]string, len(formats))
-	counters := make([]*progressCounter, len(formats))
-	errs := make([]error, len(formats))
-	var wg sync.WaitGroup
-	for i, f := range formats {
-		parts[i] = fmt.Sprintf("%s.f%d.%s.part", base, f.Itag, f.Ext)
-		counters[i] = &progressCounter{total: f.Size}
-		wg.Add(1)
-		go func(i int, f *Format) {
-			defer wg.Done()
-			errs[i] = downloadFormat(f, parts[i], counters[i])
-		}(i, f)
-	}
-	cleanup := func() {
-		for _, p := range parts {
-			os.Remove(p)
-		}
-	}
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	showProgress(formats, counters, done)
-	for _, err := range errs {
-		if err != nil {
-			cleanup()
-			return err
-		}
-	}
-
-	// mux
-	fmt.Fprint(os.Stderr, "Unisco audio e video... ")
-	var tracks []*Track
-	for i, f := range formats {
-		t, err := openTrack(parts[i], f.Ext, f.VCodec+f.ACodec, f.IsVideo())
-		if err != nil {
-			cleanup()
-			return err
-		}
-		tracks = append(tracks, t)
-	}
-	tmpOut := outPath + ".part"
-	var err error
-	switch c.Container {
-	case "mp4", "m4a":
-		err = writeMP4(tmpOut, tracks)
-	case "webm":
-		err = writeMKV(tmpOut, tracks, true)
-	default:
-		err = writeMKV(tmpOut, tracks, false)
-	}
-	cleanup()
-	if err != nil {
-		os.Remove(tmpOut)
-		return fmt.Errorf("unione stream: %w", err)
-	}
-	if err := os.Rename(tmpOut, outPath); err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, "fatto.")
-	fmt.Fprintln(os.Stderr, selStyle.Render("✔ "+outPath))
-	return nil
-}
-
-func showProgress(formats []*Format, counters []*progressCounter, done chan struct{}) {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	start := time.Now()
-	var total int64
-	for _, c := range counters {
-		total += c.total
-	}
-	render := func() {
-		var cur int64
-		var parts []string
-		for i, c := range counters {
-			d := c.done.Load()
-			cur += d
-			name := "Audio"
-			if formats[i].IsVideo() {
-				name = "Video"
-			}
-			parts = append(parts, fmt.Sprintf("%s %3d%%", name, int(d*100/max(c.total, 1))))
-		}
-		el := time.Since(start).Seconds()
-		speed := float64(cur) / max(el, 0.001)
-		eta := ""
-		if speed > 0 && cur < total {
-			s := int(float64(total-cur) / speed)
-			eta = fmt.Sprintf("  ETA %d:%02d", s/60, s%60)
-		}
-		barW := 30
-		fill := min(int(float64(barW)*float64(cur)/float64(max(total, 1))), barW)
-		bar := strings.Repeat("█", fill) + strings.Repeat("░", barW-fill)
-		fmt.Fprintf(os.Stderr, "\r%s %s  %s / %s  %.1f MB/s%s   ", bar, strings.Join(parts, "  "),
-			humanSize(cur), humanSize(total), speed/1e6, eta)
-	}
+	var solvingSince time.Time
+	lastState := ""
 	for {
 		select {
-		case <-done:
-			render()
-			fmt.Fprintln(os.Stderr)
-			return
+		case err := <-done:
+			snap := job.Snapshot()
+			if lastState == StateDownload {
+				printProgress(snap)
+				fmt.Fprintln(os.Stderr)
+			}
+			switch lastState {
+			case StateSolving:
+				fmt.Fprintln(os.Stderr)
+			case StateMuxing:
+				if err == nil {
+					fmt.Fprintln(os.Stderr, "fatto")
+				} else {
+					fmt.Fprintln(os.Stderr)
+				}
+			}
+			switch {
+			case errors.Is(err, context.Canceled):
+				fmt.Fprintln(os.Stderr, errStyle.Render("Annullato.")+" File temporanei rimossi.")
+				os.Exit(130)
+			case err != nil:
+				return err
+			case snap.State == StateExists:
+				fmt.Fprintf(os.Stderr, "Il file esiste già: %s\n", job.OutPath)
+			default:
+				fmt.Fprintln(os.Stderr, selStyle.Render("✔ "+job.OutPath))
+			}
+			return nil
 		case <-tick.C:
-			render()
+			snap := job.Snapshot()
+			if snap.State != lastState {
+				switch {
+				case lastState == StateSolving:
+					fmt.Fprintf(os.Stderr, dimStyle.Render(" %.0fs")+"\n", time.Since(solvingSince).Seconds())
+				case lastState == StateDownload:
+					printProgress(snap)
+					fmt.Fprintln(os.Stderr)
+				}
+				switch snap.State {
+				case StateSolving:
+					solvingSince = time.Now()
+					fmt.Fprint(os.Stderr, dimStyle.Render("Risolvo la challenge JS di YouTube..."))
+				case StateMuxing:
+					fmt.Fprint(os.Stderr, "Unisco audio e video... ")
+				}
+				lastState = snap.State
+			}
+			if snap.State == StateDownload {
+				printProgress(snap)
+			}
 		}
 	}
+}
+
+func printProgress(s JobSnapshot) {
+	var parts []string
+	for _, p := range s.Parts {
+		parts = append(parts, fmt.Sprintf("%s %3d%%", p.Name, p.Pct))
+	}
+	eta := ""
+	if s.ETA >= 0 {
+		eta = fmt.Sprintf("  ETA %d:%02d", s.ETA/60, s.ETA%60)
+	}
+	barW := 30
+	fill := min(int(float64(barW)*float64(s.Done)/float64(max(s.Total, 1))), barW)
+	bar := strings.Repeat("█", fill) + strings.Repeat("░", barW-fill)
+	fmt.Fprintf(os.Stderr, "\r%s %s  %s / %s  %.1f MB/s%s   ", bar, strings.Join(parts, "  "),
+		humanSize(s.Done), humanSize(s.Total), s.Speed/1e6, eta)
 }
 
 func sanitize(s string) string {
@@ -290,12 +249,20 @@ func sanitize(s string) string {
 		}
 		return r
 	}, s)
-	s = strings.TrimSpace(s)
 	if len([]rune(s)) > 150 {
 		s = string([]rune(s)[:150])
 	}
+	// Windows non accetta nomi che finiscono con punto o spazio
+	s = strings.TrimRight(strings.TrimSpace(s), ". ")
 	if s == "" {
 		s = "video"
+	}
+	// né i nomi riservati dei dispositivi (CON, NUL, COM1...)
+	switch strings.ToUpper(s) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		s = "_" + s
 	}
 	return s
 }

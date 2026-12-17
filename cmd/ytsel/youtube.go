@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -61,8 +62,10 @@ type Video struct {
 	Duration int
 	Formats  []*Format
 
-	playerJS string
-	solved   chan error
+	playerJS    string
+	solveDone   chan struct{} // chiuso quando la risoluzione delle challenge è finita
+	solveErr    error
+	cancelSolve context.CancelFunc
 }
 
 type Session struct {
@@ -213,11 +216,11 @@ func (s *Session) extract(videoID string) (*Video, error) {
 	}
 
 	v := &Video{
-		ID:       videoID,
-		Title:    pr.VideoDetails.Title,
-		Author:   pr.VideoDetails.Author,
-		playerJS: player,
-		solved:   make(chan error, 1),
+		ID:        videoID,
+		Title:     pr.VideoDetails.Title,
+		Author:    pr.VideoDetails.Author,
+		playerJS:  player,
+		solveDone: make(chan struct{}),
 	}
 	if v.Title == "" {
 		if m := reOGTitle.FindStringSubmatch(page); m != nil {
@@ -238,7 +241,13 @@ func (s *Session) extract(videoID string) (*Video, error) {
 	if len(v.Formats) == 0 {
 		return nil, fmt.Errorf("nessuno stream scaricabile (video live, privato o protetto?)")
 	}
-	go func() { v.solved <- v.solveChallenges() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	v.cancelSolve = cancel
+	go func() {
+		v.solveErr = v.solveChallenges(ctx)
+		cancel()
+		close(v.solveDone)
+	}()
 	return v, nil
 }
 
@@ -405,14 +414,32 @@ func convertFormat(af apiFormat) *Format {
 	return f
 }
 
-// WaitSolved attende la risoluzione delle challenge (avviata in background da Extract).
-func (v *Video) WaitSolved() error {
-	err := <-v.solved
-	v.solved <- err // per eventuali altre attese
-	return err
+// Solved dice se la risoluzione delle challenge (avviata in background da Extract) è finita.
+func (v *Video) Solved() bool {
+	select {
+	case <-v.solveDone:
+		return true
+	default:
+		return false
+	}
 }
 
-func (v *Video) solveChallenges() error {
+// WaitSolved attende la risoluzione delle challenge, o l'annullamento di ctx.
+// La risoluzione è condivisa tra i download dello stesso video: annullare un'attesa
+// non la interrompe (per quello c'è Close).
+func (v *Video) WaitSolved(ctx context.Context) error {
+	select {
+	case <-v.solveDone:
+		return v.solveErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Close interrompe la risoluzione delle challenge se è ancora in corso.
+func (v *Video) Close() { v.cancelSolve() }
+
+func (v *Video) solveChallenges(ctx context.Context) error {
 	var ns, ss []string
 	seenN, seenS := map[string]bool{}, map[string]bool{}
 	for _, f := range v.Formats {
@@ -428,7 +455,7 @@ func (v *Video) solveChallenges() error {
 	if len(ns) == 0 && len(ss) == 0 {
 		return nil
 	}
-	nRes, sRes, err := solveJS(v.playerJS, ns, ss)
+	nRes, sRes, err := solveJS(ctx, v.playerJS, ns, ss)
 	v.playerJS = "" // libera memoria
 	if err != nil {
 		return err

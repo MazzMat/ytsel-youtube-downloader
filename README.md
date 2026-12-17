@@ -6,7 +6,7 @@
 
 ## English
 
-A single static executable (~17 MB, Go, zero dependencies) to download YouTube videos,
+A single static executable (~17 MB, Go, zero dependencies) for Linux, macOS and Windows to download YouTube videos,
 picking resolution, codecs, audio language and container with the keyboard.
 
 Defaults: **1080p · H.264 · AAC · MP4 · Italian audio** (when the video has dubbed tracks,
@@ -19,6 +19,9 @@ no JavaScript runtime. Made for headless servers you don't want to clutter.
 
 - Interactive TUI: resolution, video codec (h264 / vp9 / av1), audio language,
   audio codec (aac / opus), container; shows the exact streams and sizes
+- Web GUI (`-gui`): the same choices in the browser, with a download queue,
+  live progress and cancel; works on remote servers through an SSH tunnel
+- Cancelling (Ctrl+C or the GUI's Cancel button) removes all temporary files
 - Non-interactive mode (`-y`) for scripts
 - Audio-only downloads (m4a / webm / mka)
 - Parallel, chunked downloads (fast, no throttling)
@@ -35,7 +38,7 @@ go install github.com/MazzMat/ytsel-youtube-downloader/cmd/ytsel@latest
 or cross-compile all targets with Docker (no local Go needed):
 
 ```sh
-./build.sh          # -> dist/ytsel-{linux,darwin}-{amd64,arm64}
+./build.sh          # -> dist/ytsel-{linux,darwin,windows}-{amd64,arm64}[.exe]
 ```
 
 ### Usage
@@ -50,6 +53,28 @@ ytsel -list https://youtu.be/XXXX              # list all streams
 ```
 
 Keys: `↑/↓` field · `←/→` value · `Enter` download · `q` quit.
+
+### Web GUI
+
+```sh
+ytsel -gui                     # starts a local web server and opens the browser
+ytsel -gui -o ~/videos         # files go to ~/videos
+```
+
+The page is embedded in the binary. Paste a URL, pick the streams, click Download:
+downloads are queued and run one at a time; each one can be cancelled (its partial
+files are deleted). The download list lives in memory only: nothing is written to disk
+besides the videos, and it's gone when ytsel is closed.
+
+On a headless server, run it there and tunnel the port from your computer:
+
+```sh
+ssh -L 8765:localhost:8765 myserver    # then, on the server:
+ytsel -gui -no-browser -o ~/videos     # open the printed link on your computer
+```
+
+The server listens on `127.0.0.1:8765` only (change it with `-listen`), and every
+request needs the random token contained in the printed link.
 
 ### How it works
 
@@ -77,7 +102,7 @@ Keys: `↑/↓` field · `←/→` value · `Enter` download · `q` quit.
 
 ## Italiano
 
-Un solo eseguibile statico (~17 MB, Go, nessuna dipendenza) per scaricare video YouTube
+Un solo eseguibile statico (~17 MB, Go, nessuna dipendenza) per Linux, macOS e Windows per scaricare video YouTube
 scegliendo da tastiera risoluzione, codec, lingua dell'audio e contenitore.
 
 Default: **1080p · H.264 · AAC · MP4 · audio in italiano** (se il video ha tracce doppiate,
@@ -90,6 +115,9 @@ Pensato per i server senza interfaccia grafica che non si vogliono sporcare.
 
 - TUI interattiva: risoluzione, codec video (h264 / vp9 / av1), lingua audio,
   codec audio (aac / opus), contenitore; mostra gli stream esatti e le dimensioni
+- Interfaccia web (`-gui`): le stesse scelte nel browser, con coda dei download,
+  avanzamento in tempo reale e annullamento; funziona sui server remoti tramite tunnel SSH
+- L'annullamento (Ctrl+C o il pulsante Annulla della GUI) cancella tutti i file temporanei
 - Modalità non interattiva (`-y`) per gli script
 - Download solo audio (m4a / webm / mka)
 - Download a blocchi in parallelo (veloce, senza throttling)
@@ -106,7 +134,7 @@ go install github.com/MazzMat/ytsel-youtube-downloader/cmd/ytsel@latest
 oppure cross-compila tutte le piattaforme con Docker (senza Go installato):
 
 ```sh
-./build.sh          # -> dist/ytsel-{linux,darwin}-{amd64,arm64}
+./build.sh          # -> dist/ytsel-{linux,darwin,windows}-{amd64,arm64}[.exe]
 ```
 
 ### Uso
@@ -121,6 +149,28 @@ ytsel -list https://youtu.be/XXXX              # elenca tutti gli stream
 ```
 
 Tasti: `↑/↓` campo · `←/→` valore · `Invio` scarica · `q` esci.
+
+### Interfaccia web
+
+```sh
+ytsel -gui                     # avvia un server web locale e apre il browser
+ytsel -gui -o ~/video          # i file vanno in ~/video
+```
+
+La pagina è incorporata nel binario. Incolli l'URL, scegli gli stream e premi Scarica:
+i download vanno in coda e partono uno alla volta; ognuno si può annullare (i file
+parziali vengono cancellati). La lista dei download sta solo in memoria: su disco non
+viene scritto nulla oltre ai video, e sparisce quando chiudi ytsel.
+
+Su un server senza interfaccia grafica, avvialo lì e porta la porta sul tuo computer:
+
+```sh
+ssh -L 8765:localhost:8765 mioserver   # poi, sul server:
+ytsel -gui -no-browser -o ~/video      # apri sul tuo computer il link stampato
+```
+
+Il server ascolta solo su `127.0.0.1:8765` (si cambia con `-listen`) e ogni richiesta
+richiede il codice casuale contenuto nel link stampato.
 
 ### Come funziona
 

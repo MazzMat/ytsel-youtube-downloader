@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,7 @@ type jscResponse struct {
 	} `json:"responses"`
 }
 
-func solveJS(player string, nChallenges, sigChallenges []string) (nRes, sigRes map[string]string, err error) {
+func solveJS(ctx context.Context, player string, nChallenges, sigChallenges []string) (nRes, sigRes map[string]string, err error) {
 	type req struct {
 		Type       string   `json:"type"`
 		Challenges []string `json:"challenges"`
@@ -66,7 +67,14 @@ func solveJS(player string, nChallenges, sigChallenges []string) (nRes, sigRes m
 	}
 	_ = vm.Set("console", console)
 
+	// interrompe il motore JS se l'operazione viene annullata
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt("annullato") })
+	defer stop()
+
 	val, err := vm.RunString(script)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("solver JS: %w", err)
 	}

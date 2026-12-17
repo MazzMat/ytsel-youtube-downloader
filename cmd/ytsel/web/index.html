@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ytsel</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1b1d22; --muted: #5f6571; --line: #e2e4e9;
+    --accent: #0a6cdf; --accent-text: #ffffff; --ok: #1a7f4b; --err: #c4281c; --chip: #eef0f4; --bar: #e6e8ed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121419; --panel: #1b1e25; --text: #eceef2; --muted: #9aa1ad; --line: #2b2f38;
+      --accent: #4c9dff; --accent-text: #0b1220; --ok: #43c27f; --err: #ff6b5e; --chip: #252933; --bar: #2b2f38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 40px; }
+  header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  header h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  header span { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  form.url { display: flex; gap: 10px; }
+  .url input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost { background: var(--chip); color: var(--text); font-weight: 500; }
+  .msg { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .msg.err { color: var(--err); font-weight: 600; }
+  .video { display: grid; grid-template-columns: 240px 1fr; gap: 18px; }
+  @media (max-width: 640px) { .video { grid-template-columns: 1fr; } .opts { grid-template-columns: 1fr !important; } }
+  .thumb { width: 100%; max-width: 240px; aspect-ratio: 16/9; border-radius: 8px; object-fit: cover; background: var(--chip); }
+  .title { font-size: 17px; font-weight: 650; margin: 2px 0 4px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .opts { margin-top: 14px; display: grid; grid-template-columns: 120px 1fr; gap: 10px 12px; align-items: center; }
+  .opts label { color: var(--muted); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 4px 11px; border-radius: 999px; background: var(--chip); color: var(--text); font-size: 13px; font-weight: 500; }
+  .chip.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .off { color: var(--muted); font-size: 13px; }
+  select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .summary { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .summary .streams { font-size: 13px; color: var(--muted); }
+  .summary .streams b { color: var(--text); font-weight: 600; }
+  .summary .problem { color: var(--err); font-weight: 600; }
+  h2 { font-size: 14px; margin: 0 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .job { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
+  .job:first-of-type { border-top: 0; padding-top: 0; }
+  .job .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job .state { font-size: 13px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .job .state.ok { color: var(--ok); font-weight: 600; }
+  .job .state.err { color: var(--err); font-weight: 600; }
+  .job button.x { padding: 2px 9px; font-size: 13px; background: var(--chip); color: var(--text); font-weight: 500; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--bar); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+  .bar.done i { background: var(--ok); }
+  .bar.err i { background: var(--err); }
+  .job .detail { grid-column: 1 / -1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .banner { display: none; background: var(--err); color: #fff; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-weight: 600; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>ytsel</h1><span id="info"></span></header>
+  <div class="banner" id="banner">Connessione persa: ytsel è stato chiuso?</div>
+
+  <div class="panel">
+    <form class="url" id="form">
+      <input id="url" placeholder="Incolla l'URL del video YouTube" autocomplete="off" aria-label="URL del video">
+      <button type="submit" class="ghost" id="analyze">Analizza</button>
+    </form>
+    <div class="msg" id="msg" hidden></div>
+  </div>
+
+  <div class="panel" id="card" hidden>
+    <div class="video">
+      <img class="thumb" id="thumb" alt="">
+      <div>
+        <div class="title" id="title"></div>
+        <div class="meta" id="meta"></div>
+        <div class="opts" id="opts"></div>
+      </div>
+    </div>
+    <div class="summary">
+      <div class="streams" id="streams"></div>
+      <button id="download">Scarica</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Download</h2>
+    <div id="jobs"><div class="empty">Nessun download.</div></div>
+  </div>
+</div>
+<script>
+"use strict";
+const T = new URLSearchParams(location.search).get("t") || "";
+const $ = (id) => document.getElementById(id);
+let sel = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function api(path, body) {
+  const r = await fetch(path + "?t=" + encodeURIComponent(T), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("errore HTTP " + r.status));
+  return data;
+}
+
+function showMsg(text, isErr, spinning) {
+  const m = $("msg");
+  m.hidden = !text;
+  m.className = "msg" + (isErr ? " err" : "");
+  m.textContent = "";
+  if (spinning) m.appendChild(el("span", "spin"));
+  m.appendChild(document.createTextNode(text || ""));
+}
+
+function fmtDur(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("url").value.trim();
+  if (!url) return;
+  $("analyze").disabled = true;
+  showMsg("Recupero informazioni sul video…", false, true);
+  try {
+    sel = await api("/api/analyze", { url });
+    showMsg("");
+    renderSel();
+  } catch (err) {
+    showMsg(err.message, true);
+  } finally {
+    $("analyze").disabled = false;
+  }
+});
+
+async function choose(row, idx) {
+  try {
+    sel = await api("/api/select", { id: sel.id, row, idx });
+    renderSel();
+  } catch (err) {
+    showMsg(err.message, true);
+  }
+}
+
+function renderSel() {
+  $("card").hidden = false;
+  $("thumb").src = "https://i.ytimg.com/vi/" + encodeURIComponent(sel.videoId) + "/hqdefault.jpg";
+  $("title").textContent = sel.title;
+  const meta = [sel.author, fmtDur(sel.duration)];
+  if (sel.languages > 1) meta.push(sel.languages + " lingue audio");
+  $("meta").textContent = meta.filter(Boolean).join(" · ");
+
+  const opts = $("opts");
+  opts.textContent = "";
+  for (const r of sel.rows) {
+    opts.appendChild(el("label", "", r.label));
+    if (!r.enabled || r.opts.length === 0) {
+      opts.appendChild(el("div", "off", r.opts[r.idx] || "—"));
+    } else if (r.key === "lang") {
+      const s = el("select");
+      s.setAttribute("aria-label", r.label);
+      r.opts.forEach((o, i) => {
+        const op = el("option", "", o);
+        op.value = i;
+        op.selected = i === r.idx;
+        s.appendChild(op);
+      });
+      s.addEventListener("change", () => choose(r.key, Number(s.value)));
+      const wrap = el("div");
+      wrap.appendChild(s);
+      opts.appendChild(wrap);
+    } else {
+      const chips = el("div", "chips");
+      r.opts.forEach((o, i) => {
+        const b = el("button", "chip" + (i === r.idx ? " on" : ""), o);
+        b.type = "button";
+        b.setAttribute("aria-pressed", i === r.idx);
+        b.addEventListener("click", () => choose(r.key, i));
+        chips.appendChild(b);
+      });
+      opts.appendChild(chips);
+    }
+  }
+
+  const st = $("streams");
+  st.textContent = "";
+  const line = (label, desc, size) => {
+    const d = el("div");
+    d.append(label + " ", el("b", "", desc), " · " + size);
+    st.appendChild(d);
+  };
+  if (sel.video) line("Video", sel.video, sel.videoSize);
+  if (sel.audio) line("Audio", sel.audio, sel.audioSize);
+  if (sel.problem) st.appendChild(el("div", "problem", sel.problem));
+  else st.appendChild(el("div", "", "Totale " + sel.total));
+  $("download").disabled = !sel.canDownload;
+}
+
+$("download").addEventListener("click", async () => {
+  if (!sel) return;
+  $("download").disabled = true;
+  try {
+    await api("/api/download", { id: sel.id });
+    showMsg("Aggiunto ai download.");
+    setTimeout(() => showMsg(""), 2500);
+  } catch (err) {
+    showMsg(err.message, true);
+  } finally {
+    $("download").disabled = !sel.canDownload;
+  }
+});
+
+function mb(n) {
+  return n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + " GB" : (n / (1 << 20)).toFixed(1) + " MB";
+}
+
+function renderJobs(state) {
+  $("info").textContent = "v" + state.version + " · file salvati in " + state.outDir;
+  const box = $("jobs");
+  box.textContent = "";
+  if (!state.jobs.length) {
+    box.appendChild(el("div", "empty", "Nessun download."));
+    return;
+  }
+  for (const j of state.jobs) {
+    const row = el("div", "job");
+    row.appendChild(el("div", "name", j.file));
+    let stateText = j.state, cls = "state", barCls = "bar";
+    let pct = j.total ? Math.floor((j.done * 100) / j.total) : 0;
+    if (j.state === "download") {
+      stateText = (j.speed / 1e6).toFixed(1) + " MB/s" +
+        (j.eta >= 0 ? " · ETA " + Math.floor(j.eta / 60) + ":" + String(j.eta % 60).padStart(2, "0") : "");
+    } else if (j.state === "risolvo challenge JS" || j.state === "unione audio/video") {
+      stateText = j.state + "…";
+    } else if (j.state === "completato" || j.state === "già presente") {
+      stateText = "✔ " + j.state; cls += " ok"; barCls += " done"; pct = 100;
+    } else if (j.state === "errore") {
+      stateText = "errore"; cls += " err"; barCls += " err"; pct = 100;
+    } else if (j.state === "annullato") {
+      pct = 0;
+    }
+    row.appendChild(el("div", cls, stateText));
+    const b = el("button", "x", j.finished ? "✕" : "Annulla");
+    b.type = "button";
+    b.title = j.finished ? "Togli dalla lista (il file resta)" : "Annulla il download e cancella i file temporanei";
+    b.addEventListener("click", () => {
+      api(j.finished ? "/api/remove" : "/api/cancel", { job: j.id }).catch((err) => showMsg(err.message, true));
+    });
+    row.appendChild(b);
+    const bar = el("div", barCls);
+    const fill = el("i");
+    fill.style.width = pct + "%";
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    let detail = "";
+    if (j.state === "download" || j.state === "unione audio/video") {
+      detail = j.parts.map((p) => p.name + " " + p.pct + "%").join(" · ") + " · " + mb(j.done) + " / " + mb(j.total);
+    } else if (j.error) {
+      detail = j.error;
+    }
+    if (detail) row.appendChild(el("div", "detail", detail));
+    box.appendChild(row);
+  }
+}
+
+const es = new EventSource("/api/events?t=" + encodeURIComponent(T));
+es.onmessage = (e) => renderJobs(JSON.parse(e.data));
+es.onerror = () => { $("banner").style.display = "block"; };
+es.onopen = () => { $("banner").style.display = "none"; };
+$("url").focus();
+</script>
+</body>
+</html>

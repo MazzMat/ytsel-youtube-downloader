@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +21,8 @@ type progressCounter struct {
 var dlClient = &http.Client{Timeout: 0}
 
 // downloadFormat scarica uno stream in path, a blocchi con "&range=" e riprovando in caso di errore.
-func downloadFormat(f *Format, path string, pc *progressCounter) error {
+// Si interrompe appena ctx viene annullato.
+func downloadFormat(ctx context.Context, f *Format, path string, pc *progressCounter) error {
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
@@ -36,16 +38,26 @@ func downloadFormat(f *Format, path string, pc *progressCounter) error {
 		var n int64
 		var lastErr error
 		for attempt := 0; attempt < 6; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if attempt > 0 {
-				time.Sleep(time.Duration(attempt) * time.Second)
+				select {
+				case <-time.After(time.Duration(attempt) * time.Second):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 				if _, err := out.Seek(start, io.SeekStart); err != nil {
 					return err
 				}
 				pc.done.Add(-n)
 			}
-			n, lastErr = fetchRange(f.URL+sep+fmt.Sprintf("range=%d-%d", start, end), out, pc)
+			n, lastErr = fetchRange(ctx, f.URL+sep+fmt.Sprintf("range=%d-%d", start, end), out, pc)
 			if lastErr == nil && n == end-start+1 {
 				break
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 			if lastErr == nil {
 				lastErr = fmt.Errorf("blocco incompleto (%d/%d byte)", n, end-start+1)
@@ -62,8 +74,8 @@ func downloadFormat(f *Format, path string, pc *progressCounter) error {
 	return nil
 }
 
-func fetchRange(u string, w io.Writer, pc *progressCounter) (int64, error) {
-	req, err := http.NewRequest("GET", u, nil)
+func fetchRange(ctx context.Context, u string, w io.Writer, pc *progressCounter) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return 0, err
 	}

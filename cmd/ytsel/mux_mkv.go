@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -69,7 +70,7 @@ func elStr(id uint32, s string) []byte { return el(id, []byte(s)) }
 // ---- muxer ----
 
 // writeMKV unisce le tracce in un file Matroska (o WebM se webm=true).
-func writeMKV(outPath string, tracks []*Track, webm bool) error {
+func writeMKV(ctx context.Context, outPath string, tracks []*Track, webm bool) error {
 	out, err := os.Create(outPath)
 	if err != nil {
 		return err
@@ -196,6 +197,9 @@ func writeMKV(outPath string, tracks []*Track, webm bool) error {
 		}
 		if best < 0 {
 			break
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		t := tracks[best]
 		s := t.Samples[next[best]]
